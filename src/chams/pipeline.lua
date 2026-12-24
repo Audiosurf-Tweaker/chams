@@ -14,7 +14,7 @@ function Pipeline.new(opts)
     local block_aura = opts.block_aura
     local player_fx = opts.player_fx
 
-    local function make_handler(category, target_index)
+    local function make_handler(category, target_group, target_index)
         return function(device, state)
             local live = category.live
             if not live.enabled then return end
@@ -38,7 +38,7 @@ function Pipeline.new(opts)
             end
 
             if player_fx then
-                player_fx.on_geometry(category, state, pass, device)
+                player_fx.on_geometry(category, state, pass, device, target_group, target_index)
             end
 
             local stage = state:texture_stage(0)
@@ -81,7 +81,7 @@ function Pipeline.new(opts)
         for _, category in ipairs(opts.categories) do
             for _, entry in ipairs(category.def.targets) do
                 for _, index in ipairs(entry.indices) do
-                    local handler = make_handler(category, index)
+                    local handler = make_handler(category, entry.group, index)
                     dx.object3d_ch(entry.group, index):on_geometry(handler)
                     count = count + 1
                 end

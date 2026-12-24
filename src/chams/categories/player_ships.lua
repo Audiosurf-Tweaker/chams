@@ -32,11 +32,7 @@ return {
     extras = {
         {
             key = "echo_enabled", kind = "toggle", label = "Echo ghosts", default = true,
-            tooltip = "Replay older player positions as additive holograms after the main ship draw. Tint, Opacity and Brightness also colour them.",
-        },
-        {
-            key = "echo_batch", kind = "toggle", label = "Batch Echo draws", default = true,
-            tooltip = "Reuse the device bindings between copies of each captured mesh.",
+            tooltip = "Replay older player positions as additive hardware-instanced holograms baked from the active ship. Tint, Opacity and Brightness also colour them.",
         },
         {
             key = "echo_count", kind = "number", label = "Echo count", default = 5,

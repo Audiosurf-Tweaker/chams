@@ -4,8 +4,8 @@
   "id": "chams",
   "name": "Chams",
   "author": "Unchp",
-  "version": "0.12.0",
-  "description": "Per-category Chams materials owned by independent category modules",
+  "version": "0.13.2",
+  "description": "Per-category Chams materials with instanced baked player echoes",
   "api": 11,
   "requires": ["direct3d"]
 }

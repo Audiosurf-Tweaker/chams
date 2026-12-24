@@ -14,15 +14,22 @@ local vertex = [=[
 row_major float4x4 WorldMatrix : register(c0);
 row_major float4x4 ViewMatrix : register(c4);
 row_major float4x4 ProjectionMatrix : register(c8);
-// x = shell inflation along the supplied vertex normal. 0 for the stock block.
-// yzw = optional view-space translation (horizontal echo placement).
+#ifndef TW_ECHO_INSTANCING
 float4 ShellStyle : register(c12);
+#endif
 
 struct VS_IN
 {
     float3 position : POSITION0;
     float3 normal : NORMAL0;
     float2 uv : TEXCOORD0;
+#ifdef TW_BAKED_ECHO
+    float3 part_position : TEXCOORD1;
+#endif
+#ifdef TW_ECHO_INSTANCING
+    float4 shell_style : TEXCOORD3;
+    float4 glow_params : TEXCOORD4;
+#endif
 };
 
 struct VS_OUT
@@ -32,19 +39,33 @@ struct VS_OUT
     float3 view_normal : TEXCOORD1;
     float3 local_pos : TEXCOORD2;
     float2 uv : TEXCOORD3;
+#ifdef TW_ECHO_INSTANCING
+    float4 glow_params : TEXCOORD4;
+#endif
 };
 
 VS_OUT main(VS_IN input)
 {
     VS_OUT output;
+#ifdef TW_ECHO_INSTANCING
+    const float4 style = input.shell_style;
+    output.glow_params = input.glow_params;
+#else
+    const float4 style = ShellStyle;
+#endif
+    // x is shell inflation; yzw are a translation in view space.
     const float3 normal_dir = normalize(input.normal);
-    const float3 shell_pos = input.position + normal_dir * ShellStyle.x;
+    const float3 shell_pos = input.position + normal_dir * style.x;
     const float4 world_pos = mul(float4(shell_pos, 1.0), WorldMatrix);
     float4 view_pos = mul(world_pos, ViewMatrix);
-    view_pos.xyz += ShellStyle.yzw;
+    view_pos.xyz += style.yzw;
     output.position = mul(view_pos, ProjectionMatrix);
     output.view_pos = view_pos.xyz;
+#ifdef TW_BAKED_ECHO
+    output.local_pos = input.part_position;
+#else
     output.local_pos = input.position;
+#endif
     output.uv = input.uv;
 
     // Cofactor transform of the normal for an arbitrary affine world matrix.
@@ -59,7 +80,9 @@ VS_OUT main(VS_IN input)
 ]=]
 
 local pixel = [=[
+#ifndef TW_ECHO_INSTANCING
 float4 GlowParams : register(c0);
+#endif
 float4 GlowMeta : register(c1);
 float4 FxTime : register(c2);
 
@@ -69,6 +92,9 @@ struct PS_IN
     float3 view_normal : TEXCOORD1;
     float3 local_pos : TEXCOORD2;
     float2 uv : TEXCOORD3;
+#ifdef TW_ECHO_INSTANCING
+    float4 glow_params : TEXCOORD4;
+#endif
 };
 
 float hash13(float3 p)
@@ -100,6 +126,11 @@ float value_noise(float3 p)
 
 float4 main(PS_IN input) : COLOR0
 {
+#ifdef TW_ECHO_INSTANCING
+    const float4 glow_params = input.glow_params;
+#else
+    const float4 glow_params = GlowParams;
+#endif
     const float3 n = normalize(input.view_normal);
     const float3 view_dir = normalize(-input.view_pos);
     const float facing = saturate(abs(dot(n, view_dir)));
@@ -121,10 +152,10 @@ float4 main(PS_IN input) : COLOR0
         const float flicker = 0.88 + 0.12 * sin(t * 19.0 + p.x * 17.0);
         const float energy = (0.20 + 0.68 * rim_hologram + 0.30 * hot
             + 0.20 * scan * sweep) * flicker;
-        const float3 tinted = lerp(GlowParams.rgb, float3(1.0, 1.0, 1.0),
+        const float3 tinted = lerp(glow_params.rgb, float3(1.0, 1.0, 1.0),
             saturate(hot * 0.55 + rim_hologram * 0.20));
         const float strength = 0.55 + 0.45 * GlowMeta.x;
-        const float3 colour = saturate(tinted * GlowParams.a * strength * energy);
+        const float3 colour = saturate(tinted * glow_params.a * strength * energy);
         return float4(colour, 1.0);
     }
 
@@ -161,10 +192,10 @@ float4 main(PS_IN input) : COLOR0
     const float glow = body + rim * 0.95 + rim_hot * 0.85 + spark * 1.25 + 0.10 * scan * band;
     const float strength = 0.70 + 0.30 * GlowMeta.x;
 
-    const float3 base = GlowParams.rgb;
+    const float3 base = glow_params.rgb;
     const float3 tinted = lerp(base, float3(1.0, 1.0, 1.0),
         saturate(rim_hot * 0.62 + spark * 0.55 + vein * 0.25));
-    const float3 colour = saturate(tinted * GlowParams.a * strength * glow);
+    const float3 colour = saturate(tinted * glow_params.a * strength * glow);
     return float4(colour, 1.0);
 }
 ]=]

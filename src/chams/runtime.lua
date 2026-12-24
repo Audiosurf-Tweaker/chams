@@ -13,7 +13,7 @@ local BlockAura = require("chams.effects.block_aura")
 local PlayerFx = require("chams.effects.player")
 local Pipeline = require("chams.pipeline")
 
-local DIAGNOSTICS_VERSION = 21
+local DIAGNOSTICS_VERSION = 24
 local DIAGNOSTICS_INTERVAL = 120
 
 local function category_by_id(categories, id)

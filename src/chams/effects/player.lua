@@ -6,6 +6,7 @@ local c = dx.constants
 local Util = require("chams.util")
 local finite = Util.finite
 local Echo = require("chams.effects.echo")
+local BakedEcho = require("chams.effects.baked_echo")
 local CrystalAura = require("chams.effects.crystal_aura")
 
 local PlayerFx = {}
@@ -30,11 +31,12 @@ function PlayerFx.new(env, category)
     stats.anchor_missing = stats.anchor_missing or 0
 
     local echo = Echo.new(env)
+    local baked = BakedEcho.new(env)
     local crystal_aura = CrystalAura.new(env)
     local world = dx.structs.matrix()
     local view = dx.structs.matrix()
     local projection = dx.structs.matrix()
-    local recorded_frame = nil
+    local recorded_frame = {}
 
     local function project_origin(device)
         if device == nil or device.lpVtbl.GetTransform == nil then return nil end
@@ -69,21 +71,31 @@ function PlayerFx.new(env, category)
         return x / w, y / w, z / w, view_flat
     end
 
-    local function on_geometry(cat, state, pass, device)
+    local function on_geometry(cat, state, pass, device, target_group, target_index)
         if category == nil or cat ~= category or not cat.live.enabled then return end
         local live = cat.live
-        if live.echo_enabled or (live.material == "crystal" and live.crystal_halo) then
+        local entry = nil
+        local wants_anchor = live.echo_enabled
+            or (live.material == "crystal" and live.crystal_halo)
+        local instance = wants_anchor and baked.instance_for(target_group) or 0
+        if live.echo_enabled then
+            local geometry_group, geometry_index = state:geometry()
+            entry = baked.lookup(target_group, target_index, geometry_group, geometry_index)
+            if entry ~= nil and baked.is_ready(entry) and not baked.is_root(entry) then return end
+        end
+        if wants_anchor then
             local ax, ay, az, view_flat = project_origin(device)
             if ax ~= nil then
                 local result = state:set_postprocess_data({
-                    ax = ax, ay = ay, az = az, view = view_flat,
+                    ax = ax, ay = ay, az = az, view = view_flat, instance = instance,
                 })
                 if result < 0 then
                     report:fail("player.anchor_data", "state:set_postprocess_data", result)
                 end
             end
         end
-        if live.echo_enabled and pass == "main" then
+        if entry ~= nil and live.echo_enabled and pass == "main"
+            and instance == 0 and baked.needs_capture(entry) then
             echo.capture(state)
         end
     end
@@ -100,37 +112,54 @@ function PlayerFx.new(env, category)
         return true
     end
 
-    local function on_postprocess(state)
+    local function on_postprocess(state, target_group, target_index)
         if category == nil or not category.live.enabled then return end
         local live = category.live
         stats.post_calls = stats.post_calls + 1
 
-        local first_this_frame = recorded_frame ~= clock.frame
+        local anchor_data = state:postprocess_data()
+        local instance = 0
+        if type(anchor_data) == "table" and anchor_data.instance == 1 then instance = 1 end
+        local entry = nil
+        if live.echo_enabled then
+            local geometry_group, geometry_index = state:geometry()
+            entry = baked.lookup(target_group, target_index, geometry_group, geometry_index)
+            if entry ~= nil and baked.is_ready(entry) and not baked.is_root(entry) then return end
+            if entry ~= nil and instance == 0 and baked.needs_capture(entry) then
+                baked.observe(state, entry)
+            end
+        end
+
+        local first_this_frame = recorded_frame[instance] ~= clock.frame
         local anchor = nil
         if first_this_frame then
-            anchor = state:postprocess_data()
+            anchor = anchor_data
             if type(anchor) ~= "table" or not finite(anchor.ax)
                 or not finite(anchor.ay) or not finite(anchor.az)
                 or anchor.az < 0.0 or anchor.az > 1.0 then
                 stats.anchor_missing = stats.anchor_missing + 1
                 return
             end
-            recorded_frame = clock.frame
-            echo.prepare(live, anchor)
+            recorded_frame[instance] = clock.frame
+            echo.prepare(live, anchor, instance)
         end
 
         local want_echo = live.echo_enabled
         local want_halo = first_this_frame and live.material == "crystal"
             and live.crystal_halo
         if not want_echo and not want_halo then return end
-        if not jobs.neon_vs.ready or not jobs.neon_ps.ready then return end
+
+        local has_halo = want_halo and jobs.neon_vs.ready and jobs.neon_ps.ready
+        local has_echo = want_echo and entry ~= nil and baked.is_ready(entry)
+            and baked.is_root(entry) and jobs.echo_vs.ready and jobs.echo_ps.ready
+        if not has_halo and not has_echo then return end
         if not additive_state(state) then return end
 
-        if want_halo then
+        if has_halo then
             if not crystal_aura.draw(state, live, anchor) then return end
         end
-        if want_echo then
-            echo.draw(state)
+        if has_echo then
+            baked.draw(state, entry, echo, instance)
         end
     end
 
@@ -141,15 +170,20 @@ function PlayerFx.new(env, category)
     local function request(pool, cat)
         if category == nil or cat ~= category or not cat.live.enabled then return end
         local live = cat.live
-        if live.echo_enabled or (live.material == "crystal" and live.crystal_halo) then
+        if live.echo_enabled then
+            pool:want("echo_vs")
+            pool:want("echo_ps")
+        end
+        if live.material == "crystal" and live.crystal_halo then
             pool:want("neon_vs")
             pool:want("neon_ps")
         end
     end
 
     local function reset()
-        recorded_frame = nil
+        recorded_frame = {}
         echo.reset()
+        baked.reset()
     end
 
     local function subscribe()
@@ -163,7 +197,10 @@ function PlayerFx.new(env, category)
                     seen_targets[key] = true
                     local channel = dx.object3d_ch(entry.group, index)
                     if channel.on_postprocess then
-                        channel:on_postprocess(on_postprocess)
+                        local target_group, target_index = entry.group, index
+                        channel:on_postprocess(function(state)
+                            on_postprocess(state, target_group, target_index)
+                        end)
                     else
                         postprocess_missing = true
                     end

@@ -1,0 +1,7 @@
+build/
+# Local Python environment for CgrPy probes
+.cgrpy-env/
+# Scratch projects, probes and experiments
+.scratch/
+# Audiosurf Tweaker: paths of this computer, rewritten whenever the Tweaker opens the project
+.tweaker/local.json

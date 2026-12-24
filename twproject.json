@@ -1,0 +1,11 @@
+{
+  "$schema": ".twllink/twproject.schema.json",
+  "format": 1,
+  "id": "chams",
+  "name": "Chams",
+  "author": "Unchp",
+  "version": "0.12.0",
+  "description": "Per-category Chams materials owned by independent category modules",
+  "api": 11,
+  "requires": ["direct3d"]
+}
